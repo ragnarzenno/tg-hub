@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17212b">
+<title>TG Hub</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" hidden>
+  <form id="loginForm">
+    <h1>TG Hub</h1>
+    <input id="token" type="password" placeholder="Ключ доступа" autocomplete="current-password" required>
+    <button>Войти</button>
+    <p id="loginErr"></p>
+  </form>
+</div>
+
+<div id="shell" data-pane="accounts" hidden>
+  <aside id="accounts">
+    <header>
+      <b>Аккаунты</b>
+      <span id="conn" title="связь с ядром"></span>
+    </header>
+    <button class="row inboxRow" id="openInbox"><span>Входящие</span><i id="inboxBadge" hidden></i></button>
+    <div id="accountList"></div>
+  </aside>
+
+  <section id="dialogs">
+    <header>
+      <button class="back" data-to="accounts" aria-label="Назад">‹</button>
+      <b id="dialogsTitle"></b>
+    </header>
+    <div id="dialogList" class="scroll"></div>
+  </section>
+
+  <main id="chat">
+    <header>
+      <button class="back" data-to="dialogs" aria-label="Назад">‹</button>
+      <div><b id="chatTitle"></b><small id="chatSub"></small></div>
+      <button id="markRead" hidden>Прочитано</button>
+    </header>
+    <div id="messages" class="scroll"></div>
+    <form id="composer" hidden>
+      <label class="attach" title="Файл">+<input id="file" type="file" hidden></label>
+      <textarea id="text" rows="1" placeholder="Сообщение"></textarea>
+      <button id="sendBtn">Отправить</button>
+    </form>
+    <div id="fileChip" hidden></div>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

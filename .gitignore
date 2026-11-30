@@ -1,0 +1,28 @@
+# Собранные бинарники (пересобираются, тяжёлые)
+/dist/
+
+# Импортированные данные аккаунтов (не для репозитория)
+/import/
+
+# Операционный хендовер (личное, только локально)
+/handover_visa_khv_24.11.md
+
+# Демо-скриншоты
+/app_broadcast_demo.png
+/app_windows_demo.png
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Данные ядра, если вдруг локально
+*.session
+registry.db
+*.sqlite3
+
+# OS
+.DS_Store
+Thumbs.db
