@@ -34,5 +34,5 @@ workflows:
       - name: Сборка iOS (без подписи)
         script: flutter build ios --release --no-codesign
     artifacts:
-      - client/build/macos/Build/Products/Release/TG-Hub-macos.zip
-      - client/build/ios/iphoneos/*.app
+      - build/macos/Build/Products/Release/TG-Hub-macos.zip
+      - build/ios/iphoneos/*.app
