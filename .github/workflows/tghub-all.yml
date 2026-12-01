@@ -1,0 +1,92 @@
+name: TG Hub all platforms
+
+# Собирает установщики под Windows (Inno Setup .exe), Linux (бандл tar.gz) и Android (apk)
+# на бесплатных раннерах GitHub. macOS/iOS собираются отдельным воркфлоу tghub-apple.yml
+# (им нужен macOS-раннер).
+# Запуск вручную: Actions -> TG Hub all platforms -> Run workflow.
+
+on:
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: 3.50.1
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - run: flutter pub get
+      - name: Build Windows
+        run: flutter build windows --release
+      - name: Собрать установщик Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $ver = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches.Groups[1].Value
+          New-Item -ItemType Directory -Force windows/installer/bundle | Out-Null
+          Copy-Item -Recurse -Force build/windows/x64/runner/Release/* windows/installer/bundle/
+          $env:TGHUB_VERSION = $ver
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows/installer/tghub.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tghub-windows-setup
+          path: client/windows/installer/out/tg-hub-setup.exe
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - name: Системные библиотеки
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libmpv-dev mpv libsecret-1-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - run: flutter pub get
+      - name: Build Linux
+        run: flutter build linux --release
+      - name: Упаковать Linux-бандл
+        run: tar -C build/linux/x64/release/bundle -czf tg-hub-linux-x64.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tghub-linux
+          path: client/tg-hub-linux-x64.tar.gz
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - run: flutter pub get
+      - name: Build apk (arm64)
+        run: flutter build apk --release --target-platform android-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tghub-android
+          path: client/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

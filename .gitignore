@@ -23,6 +23,10 @@ venv/
 registry.db
 *.sqlite3
 
+# Сборочные артефакты установщика Windows (создаются в CI)
+/client/windows/installer/bundle/
+/client/windows/installer/out/
+
 # OS
 .DS_Store
 Thumbs.db
