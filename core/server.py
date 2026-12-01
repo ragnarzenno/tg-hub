@@ -339,6 +339,20 @@ class Hub:
             return err(404, "нет такой сборки")
         return web.FileResponse(path)
 
+    async def get_public(self, req):
+        """Публичная отдача файла сборки для страницы загрузки (без ключа доступа)."""
+        name = req.match_info["name"]
+        if "/" in name or "\\" in name or ".." in name:
+            raise ValueError("плохое имя файла")
+        path = os.path.join(RELEASES, name)
+        if not os.path.exists(path):
+            return err(404, "нет такой сборки")
+        return web.FileResponse(path)
+
+    async def download_page(self, req):
+        """Публичная страница загрузки: сама определяет ОС и даёт нужный файл."""
+        return web.FileResponse(os.path.join(APP_DIR, "download.html"))
+
     async def search_messages(self, req):
         q = req.query.get("q", "").strip()
         if not q:
@@ -614,6 +628,8 @@ class Hub:
         r.add_post("/api/broadcasts/{bid}/stop", self.broadcast_stop)
         r.add_post("/api/broadcasts/{bid}/resume", self.broadcast_resume)
         r.add_get("/ws", self.ws)
+        r.add_get("/download", self.download_page)
+        r.add_get("/get/{name}", self.get_public)
         r.add_get("/", self.index)
         r.add_static("/", APP_DIR)
 

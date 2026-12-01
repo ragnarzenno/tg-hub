@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17212b">
+<title>Скачать TG Hub</title>
+<link rel="icon" href="icon.svg">
+<style>
+:root{
+  --bg:#0e1621; --panel:#17212b; --line:#101921; --text:#e9eef4; --dim:#7f91a4;
+  --accent:#5288c1; --ok:#4fae4e; --card:#182533;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 system-ui,"Segoe UI",Roboto,sans-serif;
+  display:flex;flex-direction:column;align-items:center;padding:40px 16px}
+.wrap{width:min(720px,100%)}
+header{display:flex;align-items:center;gap:14px;margin-bottom:28px}
+header img{width:48px;height:48px}
+header h1{font-size:22px;margin:0}
+header .ver{color:var(--dim);font-size:14px;margin-top:2px}
+.hero{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;margin-bottom:22px;text-align:center}
+.hero h2{margin:0 0 6px;font-size:20px}
+.hero p{margin:0 0 18px;color:var(--dim)}
+.btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;
+  padding:14px 26px;border-radius:10px;font-weight:600;font-size:16px}
+.btn:hover{filter:brightness(1.08)}
+.btn.sub{background:var(--card);color:var(--text);font-weight:500;padding:11px 18px;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.card .os{font-weight:600}
+.card .hint{color:var(--dim);font-size:13px;flex:1}
+.card a{align-self:flex-start}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;color:var(--dim);font-size:14px;margin-top:12px}
+.err{color:#e0574f;text-align:center;margin-top:20px}
+footer{color:var(--dim);font-size:13px;margin-top:26px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="icon.svg" alt="">
+    <div>
+      <h1>TG Hub</h1>
+      <div class="ver" id="ver"></div>
+    </div>
+  </header>
+
+  <div class="hero" id="hero">
+    <h2>Скачать TG Hub</h2>
+    <p id="heroHint">Определяю вашу систему…</p>
+    <a class="btn" id="heroBtn" hidden></a>
+  </div>
+
+  <div class="grid" id="grid"></div>
+  <div id="iosNote"></div>
+  <p class="err" id="err" hidden></p>
+
+  <footer>Клиент сам обновляется из этого же хаба (Android и Windows).</footer>
+</div>
+
+<script>
+const OS = {
+  windows: {name: "Windows", hint: "Установщик .exe"},
+  macos:   {name: "macOS",   hint: "Архив .zip: распакуйте и запустите TG Hub"},
+  linux:   {name: "Linux",   hint: "Архив .tar.gz (x64)"},
+  android: {name: "Android", hint: "Файл .apk"},
+  ios:     {name: "iPhone / iPad", hint: "Нужна подпись Apple Developer, напишите нам"},
+};
+const ORDER = ["windows", "macos", "linux", "android", "ios"];
+
+function detect(){
+  const ua = navigator.userAgent;
+  if (/android/i.test(ua)) return "android";
+  if (/iphone|ipad|ipod/i.test(ua)) return "ios";
+  if (/windows/i.test(ua)) return "windows";
+  if (/mac os x|macintosh/i.test(ua)) return "macos";
+  if (/linux/i.test(ua)) return "linux";
+  return null;
+}
+
+(async function(){
+  let data;
+  try {
+    const r = await fetch("/get/latest.json", {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+  } catch(e){
+    document.getElementById("err").hidden = false;
+    document.getElementById("err").textContent = "Не удалось получить список сборок. Обновите страницу позже.";
+    document.getElementById("heroHint").textContent = "";
+    return;
+  }
+  const dl = data.downloads || {};
+  if (data.version) document.getElementById("ver").textContent = "версия " + data.version;
+
+  // Герой: кнопка под определённую ОС
+  const cur = detect();
+  const heroBtn = document.getElementById("heroBtn");
+  const heroHint = document.getElementById("heroHint");
+  if (cur && dl[cur]){
+    heroHint.textContent = "Для вашей системы: " + OS[cur].name;
+    heroBtn.textContent = "Скачать для " + OS[cur].name;
+    heroBtn.href = "/get/" + encodeURIComponent(dl[cur]);
+    heroBtn.hidden = false;
+  } else if (cur === "ios"){
+    heroHint.textContent = "iPhone / iPad: " + OS.ios.hint + ".";
+  } else {
+    heroHint.textContent = "Выберите систему ниже.";
+  }
+
+  // Все платформы
+  const grid = document.getElementById("grid");
+  for (const os of ORDER){
+    if (os === "ios") continue;
+    const file = dl[os];
+    if (!file) continue;
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML =
+      '<div class="os">' + OS[os].name + '</div>' +
+      '<div class="hint">' + OS[os].hint + '</div>' +
+      '<a class="btn sub" href="/get/' + encodeURIComponent(file) + '">Скачать</a>';
+    grid.appendChild(card);
+  }
+
+  // iOS: отдельной заметкой (ставится не как все)
+  const ios = document.getElementById("iosNote");
+  if (dl.ios){
+    ios.innerHTML = '<div class="note"><b>' + OS.ios.name + '.</b> ' + OS.ios.hint +
+      '. Сборка без подписи: <a href="/get/' + encodeURIComponent(dl.ios) + '">скачать для разработчика</a>.</div>';
+  } else {
+    ios.innerHTML = '<div class="note"><b>' + OS.ios.name + '.</b> ' + OS.ios.hint + '.</div>';
+  }
+})();
+</script>
+</body>
+</html>
