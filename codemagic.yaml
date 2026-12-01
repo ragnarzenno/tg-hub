@@ -1,0 +1,36 @@
+# Codemagic CI: сборка TG Hub под macOS и iOS на бесплатных маках Codemagic
+# (500 минут/мес на личном аккаунте, не на «команде»). GitHub Actions для mac
+# не годится: при лимите трат $0 GitHub мгновенно отменяет macOS-джобы.
+# Windows/Linux/Android по-прежнему собираются в GitHub Actions (tghub-all.yml).
+#
+# Подключение (разово, делает Александр):
+#   1. codemagic.io -> Sign up with GitHub.
+#   2. Add application -> выбрать репозиторий ragnarzenno/tg-hub.
+#   3. Codemagic сам подхватит этот codemagic.yaml -> запустить workflow «apple».
+#
+# iOS собирается без подписи (проверка компиляции). Установка на живой iPhone
+# требует Apple Developer и подписи, это отдельный шаг.
+
+workflows:
+  apple:
+    name: TG Hub Apple (macOS + iOS)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    working_directory: client
+    environment:
+      flutter: 3.50.1
+      xcode: latest
+    scripts:
+      - name: Flutter pub get
+        script: flutter pub get
+      - name: Сборка macOS
+        script: flutter build macos --release
+      - name: Упаковать macOS .app
+        script: |
+          cd build/macos/Build/Products/Release
+          zip -r TG-Hub-macos.zip "TG Hub.app"
+      - name: Сборка iOS (без подписи)
+        script: flutter build ios --release --no-codesign
+    artifacts:
+      - client/build/macos/Build/Products/Release/TG-Hub-macos.zip
+      - client/build/ios/iphoneos/*.app
