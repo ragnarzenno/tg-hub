@@ -28,7 +28,9 @@ workflows:
       - name: Упаковать macOS .app
         script: |
           cd build/macos/Build/Products/Release
-          zip -r TG-Hub-macos.zip "TG Hub.app"
+          app=$(ls -d *.app | head -1)
+          echo "Упаковываю $app"
+          zip -r TG-Hub-macos.zip "$app"
       - name: Сборка iOS (без подписи)
         script: flutter build ios --release --no-codesign
     artifacts:
