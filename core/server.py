@@ -40,10 +40,12 @@ def ok(**data):
 class Hub:
     def __init__(self, token, data_dir):
         self.token = token
+        self.keys_path = os.path.join(data_dir, "project_keys.json")
+        self.project_keys = self._load_keys()
         self.reg = Registry(os.path.join(data_dir, "registry.db"))
         self.mgr = Manager(self.reg, os.path.join(data_dir, "media"), on_event=self.broadcast)
         self.caster = Broadcaster(self.reg, self.mgr, self.broadcast)
-        self.sockets = set()
+        self.sockets = {}       # ws -> область (None мастер, строка - проект)
         # Лента событий для служб без WebSocket (рассылка визы забирает её запросом /api/events?after=N).
         # Храним только личные чаты, прочтения и смену состояния аккаунтов: группы её бы забили.
         self.events = collections.deque(maxlen=5000)
@@ -55,19 +57,59 @@ class Hub:
             self.event_seq += 1
             self.events.append(dict(ev, seq=self.event_seq))
         data = json.dumps(ev, ensure_ascii=False)
-        for ws in list(self.sockets):
+        socks = list(self.sockets.items())
+        proj = None
+        if any(sc for _, sc in socks):          # проект события нужен, только если есть ключи-проекты
+            aid = ev.get("account_id") or ev.get("id")
+            a = self.reg.account(aid) if aid else None
+            proj = a["project"] if a else None
+        for ws, sc in socks:
+            if sc and ev.get("type") != "accounts" and proj != sc:
+                continue                         # чужой проект не видит событий; "accounts" шлём всем (список перезагрузят)
             asyncio.ensure_future(self._push(ws, data))
 
     async def _push(self, ws, data):
         try:
             await ws.send_str(data)
         except Exception:
-            self.sockets.discard(ws)
+            self.sockets.pop(ws, None)
 
     # ---------- доступ
+    def _load_keys(self):
+        """Ключи по проектам: {название проекта: ключ}. Файл может отсутствовать."""
+        try:
+            with open(self.keys_path, encoding="utf-8") as f:
+                data = json.load(f)
+            return {str(k): str(v) for k, v in data.items() if v}
+        except FileNotFoundError:
+            return {}
+        except Exception as e:
+            log.error("не прочитал project_keys.json: %s", e)
+            return {}
+
     def authed(self, req):
         h = req.headers.get("Authorization", "")
         return h.startswith("Bearer ") and hmac.compare_digest(h[7:], self.token)
+
+    def token_scope(self, tok):
+        """Какой доступ даёт ключ: None - полный (мастер), строка - только этот проект, False - чужой."""
+        if hmac.compare_digest(tok, self.token):
+            return None
+        for proj, key in self.project_keys.items():
+            if hmac.compare_digest(tok, key):
+                return proj
+        return False
+
+    def scope(self, req):
+        h = req.headers.get("Authorization", "")
+        if not h.startswith("Bearer "):
+            return False
+        return self.token_scope(h[7:])
+
+    @staticmethod
+    def _master_only(req):
+        if req.get("scope"):
+            raise RuntimeError("это действие доступно только мастер-ключом")
 
     @staticmethod
     def narrow_authed(req, env):
@@ -81,8 +123,11 @@ class Hub:
             pass
         elif req.path.startswith("/api/holds") and self.narrow_authed(req, "HUB_HOLDS_TOKEN"):
             pass
-        elif req.path.startswith("/api/") and not self.authed(req):
-            return err(401, "нужен ключ доступа")
+        elif req.path.startswith("/api/"):
+            sc = self.scope(req)
+            if sc is False:
+                return err(401, "нужен ключ доступа")
+            req["scope"] = sc            # None - мастер (всё), строка - только этот проект
         try:
             return await handler(req)
         except web.HTTPException:
@@ -97,15 +142,20 @@ class Hub:
 
     def acc(self, req):
         a = self.reg.account(req.match_info["acc"])
-        if not a:
+        sc = req.get("scope")
+        if not a or (sc and a["project"] != sc):   # чужой проект не выдаём даже существованием
             raise KeyError("нет такого аккаунта")
         return a
 
     # ---------- аккаунты
     async def accounts(self, req):
-        return ok(accounts=[Registry.public(a) for a in self.reg.accounts()], projects=self.reg.projects())
+        sc = req.get("scope")
+        accs = self.reg.accounts(project=sc) if sc else self.reg.accounts()
+        projects = [p for p in self.reg.projects() if not sc or p["project"] == sc]
+        return ok(accounts=[Registry.public(a) for a in accs], projects=projects)
 
     async def account_add(self, req):
+        self._master_only(req)
         b = await req.json()
         for k in ("phone", "session", "api_id", "api_hash", "device", "proxy"):
             if not b.get(k):
@@ -125,6 +175,7 @@ class Hub:
         return ok(id=acc_id)
 
     async def account_patch(self, req):
+        self._master_only(req)
         a = self.acc(req)
         b = await req.json()
         fields = {k: b[k] for k in ("label", "project", "proxy") if k in b}
@@ -149,6 +200,7 @@ class Hub:
         return ok()
 
     async def account_remove(self, req):
+        self._master_only(req)
         a = self.acc(req)
         await self.mgr.unload(a["id"])
         self.reg.remove(a["id"], reason=req.query.get("reason", ""))
@@ -157,6 +209,7 @@ class Hub:
 
     async def account_replace(self, req):
         """Заменить аккаунт в наборе: старый отключить, новый поставить в тот же проект и подключить."""
+        self._master_only(req)
         old = self.acc(req)
         b = await req.json()
         new = self.reg.account(b.get("with", ""))
@@ -172,7 +225,10 @@ class Hub:
         return ok(old=old["id"], new=new["id"])
 
     async def project_load(self, req):
-        accs = self.reg.accounts(project=req.match_info["project"])
+        proj = req.match_info["project"]
+        if req.get("scope") and req["scope"] != proj:
+            raise KeyError("нет такого набора")
+        accs = self.reg.accounts(project=proj)
         if not accs:
             raise KeyError("в наборе нет аккаунтов")
         skipped = []
@@ -184,7 +240,10 @@ class Hub:
         return ok(loaded=len(accs) - len(skipped), skipped_dead=skipped)
 
     async def project_unload(self, req):
-        accs = self.reg.accounts(project=req.match_info["project"])
+        proj = req.match_info["project"]
+        if req.get("scope") and req["scope"] != proj:
+            raise KeyError("нет такого набора")
+        accs = self.reg.accounts(project=proj)
         for a in accs:
             await self.mgr.unload(a["id"])
         return ok(unloaded=len(accs))
@@ -324,10 +383,12 @@ class Hub:
 
     async def inbox(self, req):
         q = req.query
+        project = req.get("scope") or q.get("project")   # ключ проекта видит только свои входящие
         return ok(items=self.reg.inbox(limit=int(q.get("limit", 100)), before=q.get("before"),
-                                       project=q.get("project"), unseen=q.get("unseen") == "1"))
+                                       project=project, unseen=q.get("unseen") == "1"))
 
     async def journal(self, req):
+        self._master_only(req)
         return ok(items=self.reg.journal(int(req.query.get("limit", 100))))
 
     # ---------- для рассылки визы
@@ -338,6 +399,9 @@ class Hub:
         acc_id = self.reg.account(acc)["id"] if acc and self.reg.account(acc) else None
         items = [e for e in self.events if e["seq"] > after and (acc_id is None or e.get("account_id") in (acc_id, None)
                                                                   or e.get("id") == acc_id)][:500]
+        if req.get("scope"):        # ключ проекта - только события его аккаунтов
+            mine = {a["id"] for a in self.reg.accounts(project=req["scope"])}
+            items = [e for e in items if (e.get("account_id") in mine) or (e.get("id") in mine)]
         return ok(items=items, last=self.event_seq)
 
     async def lead_send(self, req):
@@ -366,6 +430,7 @@ class Hub:
         return phone, holder
 
     async def hold_claim(self, req):
+        self._master_only(req)
         b = await req.json()
         phone, holder = self._hold_args(b)
         ok_, who = self.reg.hold_claim(phone, holder, max(60, min(7200, int(b.get("ttl") or 3600))))
@@ -374,15 +439,18 @@ class Hub:
         return ok()
 
     async def hold_release(self, req):
+        self._master_only(req)
         phone, holder = self._hold_args(await req.json())
         self.reg.hold_release(phone, holder)
         return ok()
 
     async def holds_list(self, req):
+        self._master_only(req)
         return ok(holds=self.reg.holds())
 
     async def notify(self, req):
         """Тревога сторожа сервера → Александру в Избранное через tg-sender (его аккаунт, send_me.py)."""
+        self._master_only(req)
         b = await req.json()
         text = str(b.get("text") or "").strip()[:3500]
         if not text:
@@ -427,30 +495,49 @@ class Hub:
         self.caster.launch(bid)
         return ok(id=bid)
 
+    def _bcast_in_scope(self, req, bid):
+        """Рассылка в области ключа? Для мастера - всегда. Возвращает запись или None."""
+        b = self.reg.broadcast(bid)
+        if not b:
+            return None
+        sc = req.get("scope")
+        if sc:
+            a = self.reg.account(b["account_id"])
+            if not a or a["project"] != sc:
+                return None
+        return b
+
     async def broadcasts_list(self, req):
         acc_id = None
         if req.query.get("account"):
             a = self.reg.account(req.query["account"])
-            if not a:
+            if not a or (req.get("scope") and a["project"] != req["scope"]):
                 raise KeyError("нет такого аккаунта")
             acc_id = a["id"]
-        return ok(broadcasts=self.reg.broadcasts(acc_id))
+        bl = self.reg.broadcasts(acc_id)
+        if req.get("scope") and acc_id is None:
+            mine = {a["id"] for a in self.reg.accounts(project=req["scope"])}
+            bl = [b for b in bl if b["account_id"] in mine]
+        return ok(broadcasts=bl)
 
     async def broadcast_get(self, req):
         bid = int(req.match_info["bid"])
-        b = self.reg.broadcast(bid)
+        b = self._bcast_in_scope(req, bid)
         if not b:
             raise KeyError("нет такой рассылки")
         b["targets"] = self.reg.broadcast_targets(bid)
         return ok(broadcast=b)
 
     async def broadcast_stop(self, req):
-        await self.caster.stop(int(req.match_info["bid"]))
+        bid = int(req.match_info["bid"])
+        if not self._bcast_in_scope(req, bid):
+            raise KeyError("нет такой рассылки")
+        await self.caster.stop(bid)
         return ok()
 
     async def broadcast_resume(self, req):
         bid = int(req.match_info["bid"])
-        if not self.reg.broadcast(bid):
+        if not self._bcast_in_scope(req, bid):
             raise KeyError("нет такой рассылки")
         self.reg.broadcast_set(bid, status="running", detail="")
         self.caster.launch(bid)
@@ -465,16 +552,17 @@ class Hub:
         except asyncio.TimeoutError:
             await ws.close()
             return ws
-        if first.type != WSMsgType.TEXT or not hmac.compare_digest(first.data, self.token):
+        sc = self.token_scope(first.data) if first.type == WSMsgType.TEXT else False
+        if sc is False:
             await ws.close(code=4401)
             return ws
-        self.sockets.add(ws)
+        self.sockets[ws] = sc
         await ws.send_str('{"type":"hello"}')
         try:
             async for _ in ws:
                 pass
         finally:
-            self.sockets.discard(ws)
+            self.sockets.pop(ws, None)
         return ws
 
     async def index(self, req):
