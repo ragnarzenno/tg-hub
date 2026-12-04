@@ -9,6 +9,7 @@ import 'api.dart';
 import 'background.dart';
 import 'models.dart';
 import 'notify.dart';
+import 'sound.dart';
 import 'update.dart';
 
 /// Всё состояние приложения в одном месте.
@@ -237,6 +238,7 @@ class AppState extends ChangeNotifier {
       }
       unreadByAccount = {for (final e in perAcc.entries) e.key: e.value.length};
       unseen = perAcc.values.fold(0, (s, v) => s + v.length);
+      AppIconBadge.set(unseen);
       notifyListeners();
     } catch (_) {}
   }
@@ -419,6 +421,7 @@ class AppState extends ChangeNotifier {
           final a = account(ev['account_id']);
           final who = m.sender.isNotEmpty && ev['chat_kind'] != 'user' ? '${m.sender}: ' : '';
           Notifier.show('${ev['chat_title']} · ${a?.title ?? ''}', '$who${m.preview}');
+          Sound.incoming();
         }
       case 'edit':
         if (chat != null && chat!.accountId == ev['account_id'] && '${chat!.peer}' == '${ev['chat_id']}') {

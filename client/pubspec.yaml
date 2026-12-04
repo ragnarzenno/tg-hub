@@ -49,6 +49,8 @@ dependencies:
   flutter_local_notifications: ^23.0.4
   intl: ^0.20.3
   flutter_foreground_task: ^11.0.3
+  audioplayers: ^6.8.1
+  app_badge_plus: ^1.4.0
 
 dev_dependencies:
   flutter_test:
@@ -76,6 +78,7 @@ flutter:
   assets:
     - assets/emoji/emoji_sheet.webp
     - assets/emoji/emoji_map.json
+    - assets/sounds/notify_in.wav
 
   # To add assets to your application, add an assets section, like this:
   # assets:
