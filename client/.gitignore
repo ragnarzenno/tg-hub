@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firebase: секреты не кладём в публичный репозиторий (в CI подставляются из секрета)
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+**/firebase-service-account*.json

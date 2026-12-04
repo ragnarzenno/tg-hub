@@ -9,6 +9,7 @@ import 'api.dart';
 import 'background.dart';
 import 'models.dart';
 import 'notify.dart';
+import 'push.dart';
 import 'sound.dart';
 import 'update.dart';
 
@@ -97,6 +98,7 @@ class AppState extends ChangeNotifier {
     }).listen(_onEvent);
     refreshUnseen();
     Background.start();
+    Push.init(a); // Android: регистрируем FCM-токен на ядре для пушей
     notifyListeners();
     checkUpdate();
   }
@@ -134,6 +136,7 @@ class AppState extends ChangeNotifier {
   Future<void> logout() async {
     await _sub?.cancel();
     Background.stop();
+    await Push.unregister(api); // снять FCM-токен, пока api ещё жив
     await _secure.delete(key: 'hub_token');
     api = null;
     accounts = [];

@@ -52,6 +52,8 @@ dependencies:
   audioplayers: ^6.8.1
   app_badge_plus: ^1.4.0
   launch_at_startup: ^0.6.0
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:
