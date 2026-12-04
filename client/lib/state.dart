@@ -421,10 +421,15 @@ class AppState extends ChangeNotifier {
         if (here) _put(m);
         if (!inboxMode && accountId == ev['account_id']) reloadChats(silent: true);
         if (ev['notify'] == true && !(here && appFocused)) {
-          final a = account(ev['account_id']);
-          final who = m.sender.isNotEmpty && ev['chat_kind'] != 'user' ? '${m.sender}: ' : '';
-          Notifier.show('${ev['chat_title']} · ${a?.title ?? ''}', '$who${m.preview}');
-          Sound.incoming();
+          // На мобильном показываем локально только когда приложение в фокусе;
+          // когда свёрнуто/закрыто — уведомление даёт пуш FCM (без дубля).
+          final mobile = Platform.isAndroid || Platform.isIOS;
+          if (!mobile || appFocused) {
+            final a = account(ev['account_id']);
+            final who = m.sender.isNotEmpty && ev['chat_kind'] != 'user' ? '${m.sender}: ' : '';
+            Notifier.show('${ev['chat_title']} · ${a?.title ?? ''}', '$who${m.preview}');
+            Sound.incoming();
+          }
         }
       case 'edit':
         if (chat != null && chat!.accountId == ev['account_id'] && '${chat!.peer}' == '${ev['chat_id']}') {

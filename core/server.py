@@ -20,6 +20,7 @@ from aiohttp import WSMsgType, web
 from .broadcast import Broadcaster
 from .db import Registry
 from .manager import Manager, parse_proxy
+from .push import DeviceStore, Fcm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.join(os.path.dirname(HERE), "app")
@@ -27,6 +28,9 @@ RELEASES = os.environ.get("HUB_RELEASES", "/var/lib/tg-hub/releases")  # сбо�
 log = logging.getLogger("hub.server")
 
 DEVICE_KEYS = ("device_model", "system_version", "app_version", "lang_code", "system_lang_code")
+# Текст вложения в пуше, когда у сообщения нет текста (как в клиенте, models.dart).
+MEDIA_RU = {"photo": "Фото", "voice": "Голосовое", "round": "Кружок", "video": "Видео",
+            "sticker": "Стикер", "audio": "Аудио", "file": "Файл"}
 
 
 def err(status, text):
@@ -46,6 +50,8 @@ class Hub:
         self.mgr = Manager(self.reg, os.path.join(data_dir, "media"), on_event=self.broadcast)
         self.caster = Broadcaster(self.reg, self.mgr, self.broadcast)
         self.sockets = {}       # ws -> область (None мастер, строка - проект)
+        self.devices = DeviceStore(os.path.join(data_dir, "device_tokens.json"))
+        self.fcm = Fcm(os.environ.get("HUB_FCM_SA", os.path.join(data_dir, "fcm-service-account.json")))
         # Лента событий для служб без WebSocket (рассылка визы забирает её запросом /api/events?after=N).
         # Храним только личные чаты, прочтения и смену состояния аккаунтов: группы её бы забили.
         self.events = collections.deque(maxlen=5000)
@@ -67,6 +73,33 @@ class Hub:
             if sc and ev.get("type") != "accounts" and proj != sc:
                 continue                         # чужой проект не видит событий; "accounts" шлём всем (список перезагрузят)
             asyncio.ensure_future(self._push(ws, data))
+        if ev.get("type") == "message" and ev.get("notify"):
+            asyncio.ensure_future(self._push_fcm(ev))   # пуш на мобильные (даже когда приложение закрыто)
+
+    async def _push_fcm(self, ev):
+        """Отправка входящего в FCM. Дубля с websocket нет: на мобильном клиент
+        показывает локальное уведомление только когда он в фокусе, иначе его даёт
+        пуш (см. state.dart)."""
+        try:
+            aid = ev.get("account_id")
+            a = self.reg.account(aid) if aid else None
+            tokens = self.devices.tokens_for(a["project"] if a else None)
+            if not tokens:
+                return
+            m = ev.get("message") or {}
+            sender = m.get("sender") or ""
+            who = (sender + ": ") if sender and ev.get("chat_kind") != "user" else ""
+            preview = m.get("text") or MEDIA_RU.get(m.get("media"), m.get("media") or "")
+            acc_name = (a.get("label") or "+" + str(a.get("phone", ""))) if a else ""
+            title = (ev.get("chat_title") or "")
+            if acc_name:
+                title = "%s · %s" % (title, acc_name)
+            dead = await self.fcm.send(tokens, title, who + preview,
+                                       data={"account_id": aid, "chat_id": ev.get("chat_id")})
+            for t in dead:
+                self.devices.remove(t)
+        except Exception:
+            log.exception("FCM push")
 
     async def _push(self, ws, data):
         try:
@@ -488,6 +521,22 @@ class Hub:
         await self.mgr.lead_read(self.acc(req)["id"], b["user_id"])
         return ok()
 
+    # ---------- устройства для пушей
+    async def device_add(self, req):
+        b = await req.json()
+        tok = str(b.get("token") or "").strip()
+        if not tok:
+            raise ValueError("нет токена")
+        self.devices.add(tok, str(b.get("platform") or ""), req.get("scope"))
+        return ok()
+
+    async def device_remove(self, req):
+        b = await req.json()
+        tok = str(b.get("token") or "").strip()
+        if tok:
+            self.devices.remove(tok)
+        return ok()
+
     # ---------- рассылки
     async def broadcast_start(self, req):
         a = self.acc(req)
@@ -622,6 +671,8 @@ class Hub:
         r.add_post("/api/accounts/{acc}/lead/send", self.lead_send)
         r.add_post("/api/accounts/{acc}/lead/history", self.lead_history)
         r.add_post("/api/accounts/{acc}/lead/read", self.lead_read)
+        r.add_post("/api/devices", self.device_add)
+        r.add_post("/api/devices/remove", self.device_remove)
         r.add_post("/api/accounts/{acc}/broadcast", self.broadcast_start)
         r.add_get("/api/broadcasts", self.broadcasts_list)
         r.add_get("/api/broadcasts/{bid}", self.broadcast_get)
