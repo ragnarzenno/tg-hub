@@ -1,6 +1,8 @@
 import 'dart:io';
 
-import 'package:launch_at_startup/launch_at_startup.dart';
+// В 0.6.0 API 0.5.x (LaunchAtStartup.instance) переехал в legacy.dart —
+// это штатный мост для существующих приложений.
+import 'package:launch_at_startup/legacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Автозапуск при входе в систему на десктопе, чтобы хаб был на связи, как
