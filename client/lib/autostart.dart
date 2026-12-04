@@ -12,10 +12,11 @@ class Autostart {
   static Future<void> init() async {
     if (!_desktop) return;
     try {
-      launchAtStartup.setup(appName: 'TG Hub', appPath: Platform.resolvedExecutable);
+      final startup = LaunchAtStartup.instance;
+      startup.setup(appName: 'TG Hub', appPath: Platform.resolvedExecutable);
       final prefs = await SharedPreferences.getInstance();
       if (!(prefs.getBool('autostart_set') ?? false)) {
-        await launchAtStartup.enable();
+        await startup.enable();
         await prefs.setBool('autostart_set', true);
       }
     } catch (_) {}
