@@ -51,6 +51,7 @@ dependencies:
   flutter_foreground_task: ^11.0.3
   audioplayers: ^6.8.1
   app_badge_plus: ^1.4.0
+  launch_at_startup: ^0.6.0
 
 dev_dependencies:
   flutter_test:

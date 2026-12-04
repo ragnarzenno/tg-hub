@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'apple_emoji.dart';
+import 'autostart.dart';
 import 'broadcast_screen.dart';
 import 'chat.dart';
 import 'notify.dart';
@@ -25,6 +26,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await Notifier.init();
+  Autostart.init(); // десктоп: автозапуск при входе в систему (разово при первом старте)
   AppleEmojiStore.instance.ensureLoaded(); // Apple-эмодзи: грузим спрайт в фоне
   final restored = await app.restore();
   runApp(HubApp(restored: restored));
